@@ -86,13 +86,26 @@ def gather(rows, config) -> list[dict]:
     ua = config["user_agent"]
     high = set(config.get("high_value_models", []))
     out = []
+    skipped = 0
     for lid, title, url, matched, reason in rows:
-        try:
-            if scraper.fetch_listing_status(url, ua).gone:
-                continue
-            det = scraper.fetch_listing_details(url, ua)
-        except Exception as exc:  # noqa: BLE001
-            log.warning("skip %s: %s", lid, exc)
+        det = None
+        for attempt in (1, 2):
+            try:
+                if scraper.fetch_listing_status(url, ua).gone:
+                    break
+                det = scraper.fetch_listing_details(url, ua)
+                break
+            except Exception as exc:  # noqa: BLE001
+                # Marktplaats 403s the shared runner IP in bursts: wait it
+                # out once instead of silently shrinking the sample (a
+                # 120-listing request once came back as 27).
+                log.warning("fetch %s attempt %d: %s", lid, attempt, exc)
+                if attempt == 1:
+                    time.sleep(10)
+                else:
+                    skipped += 1
+        if det is None:
+            time.sleep(2.0)
             continue
         text = f"{title}\n{det.description}" if det.description else title
         out.append({
@@ -104,7 +117,8 @@ def gather(rows, config) -> list[dict]:
                 if main._POINTS_AT_PHOTOS_RE.search(text) else None
             ),
         })
-        time.sleep(1.0)
+        time.sleep(2.0)
+    print(f"{skipped} listing(s) skipped after fetch errors")
     return out
 
 
