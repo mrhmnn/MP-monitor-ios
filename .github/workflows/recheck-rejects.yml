@@ -67,8 +67,13 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          # Inputs go through env, never straight into the script text: a
+          # `${{ inputs.x }}` inside `run:` is pasted into the shell BEFORE it
+          # runs, so a crafted value would execute. Only people with write
+          # access can dispatch, so the risk was small - but this is the
+          # standard hardening and costs nothing.
+          DAYS: ${{ inputs.days }}
+          LIMIT: ${{ inputs.limit }}
+          TELEGRAM_FLAG: ${{ inputs.telegram && '--telegram' || '' }}
         run: |
-          python recheck_rejects.py \
-            --days "${{ inputs.days }}" \
-            --limit "${{ inputs.limit }}" \
-            ${{ inputs.telegram && '--telegram' || '' }}
+          python recheck_rejects.py --days "$DAYS" --limit "$LIMIT" $TELEGRAM_FLAG
