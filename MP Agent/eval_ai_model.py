@@ -52,6 +52,9 @@ VARIANTS = {
         {"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}},
     ),
 }
+
+from eval_gold import GOLD  # noqa: E402
+
 # $ per million tokens (in, out)
 PRICE = {"claude-haiku-4-5-20251001": (1.00, 5.00), "claude-haiku-5-5": (0.10, 0.50)}
 
@@ -144,6 +147,18 @@ def run_variant(name, cases, config):
     return verdicts, meter
 
 
+def run_gold(name, config):
+    """Judge every GOLD case with one variant; return [(id, expected, verdict)]."""
+    model, extras = VARIANTS[name]
+    out = []
+    for cid, expected, text in GOLD:
+        v = ai_classifier.classify_ambiguous_listing(
+            text, model, request_extras=extras
+        )
+        out.append((cid, expected, v))
+    return out
+
+
 def main_cli() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--db", default="seen_listings.db")
@@ -189,6 +204,18 @@ def main_cli() -> None:
             f"{meter.in_tok / n:.0f} | {meter.out_tok / n:.0f} | "
             f"{meter.seconds / n:.1f} | ${cost:.2f} |"
         )
+
+    out("\n### Gold cases (hand-labelled; wrong = verdict differs from the label)\n")
+    for name in names:
+        try:
+            gold = run_gold(name, config)
+        except Exception as exc:  # noqa: BLE001
+            out(f"- {name}: CRASHED {type(exc).__name__}: {exc}")
+            continue
+        wrong = [g for g in gold if g[2].relevant != g[1]]
+        out(f"- **{name}: {len(gold) - len(wrong)}/{len(gold)} correct**")
+        for cid, expected, v in wrong:
+            out(f"  - WRONG `{cid}` expected {expected}, got {v.relevant}: {v.reason}")
 
     base = names[0]
     for name in names[1:]:
