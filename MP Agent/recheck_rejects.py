@@ -38,6 +38,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sqlite3
+import time
 from pathlib import Path
 
 import yaml
@@ -86,6 +87,10 @@ _SPECULATIVE_MARKERS = (
     # re-testing them would spend the Haiku budget on the one bucket that
     # can never flip.
 )
+
+
+_MAX_CONSECUTIVE_FETCH_ERRORS = 5
+_PAUSE_AFTER_ERROR_S = 5
 
 
 def _is_speculative(reason: str) -> bool:
@@ -137,13 +142,35 @@ def recheck(db_path: str, days: int, limit: int, send: bool) -> int:
         len(rows), days, min(limit, len(rows)),
     )
 
+    pace = config.get("request_delay_seconds", 2)
     flipped = 0
+    fetch_errors = 0
     for listing_id, title, url, old_reason in rows[:limit]:
-        status = scraper.fetch_listing_status(url, ua)
+        # A 403/timeout on one listing page must not kill the whole run
+        # (found 2026-11-29: the first full dry run died on a 403 after a
+        # dozen listings, because fetch_listing_status raises on purpose).
+        # Marktplaats blocks the shared Actions IP in bursts, so skip the
+        # listing - and stop if it keeps happening, rather than hammering a
+        # block and burning the rest of the run on errors.
+        try:
+            status = scraper.fetch_listing_status(url, ua)
+        except Exception as exc:  # noqa: BLE001
+            fetch_errors += 1
+            logger.warning("blocked   %s  %s (%s)", listing_id, title[:58], exc)
+            if fetch_errors >= _MAX_CONSECUTIVE_FETCH_ERRORS:
+                logger.error(
+                    "stopping: %d fetch errors in a row - Marktplaats is "
+                    "blocking this IP; re-run later", fetch_errors,
+                )
+                break
+            time.sleep(_PAUSE_AFTER_ERROR_S)
+            continue
+        fetch_errors = 0
         if status.gone:
             logger.info("gone      %s  %s", listing_id, title[:58])
             continue
 
+        time.sleep(pace)
         details = scraper.fetch_listing_details(url, ua)
         ai_input = f"{title}\n{details.description}" if details.description else title
         high_value = models.parse_model(title) in high_value_models

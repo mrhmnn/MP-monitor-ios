@@ -143,3 +143,43 @@ class TestTheWholeRunDoesNotCrash:
         flipped, sent = run(True, send=True)
         assert flipped == 1
         assert len(sent) == 1 and "RE-CHECK" in sent[0]
+
+
+class TestABlockedFetchDoesNotKillTheRun:
+    """2026-11-29: the first full dry run on Actions died on a 403 a dozen
+    listings in - fetch_listing_status raises by design (so a blip is never
+    read as "sold"), and recheck did not catch it."""
+
+    @pytest.fixture
+    def blocked(self, tmp_path, monkeypatch):
+        import httpx
+        import ai_classifier
+        import scraper
+
+        monkeypatch.setattr(recheck_rejects.time, "sleep", lambda s: None)
+        rows = [(0, REJECT + "sealed new phone, no defect stated")] * 8
+        db = _db(tmp_path, rows)
+        calls = {"n": 0}
+
+        def status(url, ua):
+            calls["n"] += 1
+            req = httpx.Request("GET", url)
+            raise httpx.HTTPStatusError(
+                "403", request=req, response=httpx.Response(403, request=req)
+            )
+
+        monkeypatch.setattr(scraper, "fetch_listing_status", status)
+        monkeypatch.setattr(
+            ai_classifier, "classify_ambiguous_listing",
+            lambda *a, **k: ai_classifier.AiVerdict(False, "x"),
+        )
+        return db, calls
+
+    def test_it_completes_instead_of_raising(self, blocked):
+        db, _ = blocked
+        assert recheck_rejects.recheck(db, 14, 50, False) == 0
+
+    def test_it_stops_hammering_a_block(self, blocked):
+        db, calls = blocked
+        recheck_rejects.recheck(db, 14, 50, False)
+        assert calls["n"] == recheck_rejects._MAX_CONSECUTIVE_FETCH_ERRORS
