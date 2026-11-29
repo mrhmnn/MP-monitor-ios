@@ -558,7 +558,15 @@ bargain_min_price_eur: 120
 bargain_max_alerts_per_run: 3
 
 # --- AI classifier ---
-ai_model: "claude-haiku-4-5-20251001"
+# Switched 2026-11-29 from claude-haiku-4-5-20251001 ($1.00/$5.00 per MTok) to
+# claude-haiku-5-5 ($0.10/$0.50). Measured with eval_ai_model.py on 51 live
+# listings: 0 errors, 0 unparseable, gold cases 10/10 on both, 94% agreement
+# (48/51; the three differences went both ways), 7.3x cheaper per call even
+# though the same text counts ~37% more tokens. ai_classifier.py turns thinking
+# off for the Haiku 5 line - without that, thinking eats max_tokens and the
+# JSON verdict is silently lost. To roll back, put the old id here; nothing
+# else changes (the request shape follows the model name).
+ai_model: "claude-haiku-5-5"
 
 # Does the AI verdict decide whether an alert is sent? (2026-08-20)
 # true  = a "no defect at all" verdict rejects the listing (sealed/refurb/
