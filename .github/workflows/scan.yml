@@ -10,11 +10,12 @@ on:
   #
   # CORRECTION 2026-08-09: this comment used to say GitHub's own scheduler
   # "never once fired in testing" and that the schedule below was a harmless
-  # backup. It DOES fire now - about 18-24 runs/day, roughly half the 48 the
-  # cron below asks for. That backup is not harmless: when the dispatcher
-  # died on 2026-08-06 it quietly absorbed the outage, so alerts kept
-  # arriving at ~1/hour instead of ~1/7min and nothing looked broken from a
-  # phone. It went unnoticed for 2.5 days. main.py's check_run_cadence()
+  # backup. It DOES fire - but only a few times a day (measured 2026-11-28
+  # over 18 days: 3-5 runs/day of the 48 the cron below asks for; an earlier
+  # reading of 18-24/day did not hold). It is a weak safety net, not a second
+  # scheduler. And it is not harmless: when the dispatcher died on
+  # 2026-08-06 it quietly absorbed the outage, so alerts kept arriving at
+  # ~1/hour instead of ~1/7min and nothing looked broken from a phone. It went unnoticed for 2.5 days. main.py's check_run_cadence()
   # now watches the gap between runs specifically to catch that.
   schedule:
     - cron: "7,37 * * * *"
