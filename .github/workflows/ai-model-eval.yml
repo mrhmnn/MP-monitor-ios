@@ -54,11 +54,12 @@ jobs:
       - name: Run the eval
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          # Via env, not pasted into the script text (see recheck-rejects.yml).
+          EVAL_N: ${{ inputs.n }}
+          EVAL_DAYS: ${{ inputs.days }}
+          EVAL_VARIANTS: ${{ inputs.variants }}
         run: |
-          python eval_ai_model.py \
-            --n "${{ inputs.n }}" \
-            --days "${{ inputs.days }}" \
-            --variants "${{ inputs.variants }}"
+          python eval_ai_model.py --n "$EVAL_N" --days "$EVAL_DAYS" --variants "$EVAL_VARIANTS"
 
       - name: Upload raw verdicts
         uses: actions/upload-artifact@v4
