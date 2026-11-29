@@ -1,0 +1,67 @@
+name: AI Model Eval
+
+# Manual only. Re-judges real recent listings with several classifier
+# models / request shapes and prints a comparison (failures, agreement with the
+# stored verdicts, token use, cost). Use before changing `ai_model` in
+# config.yaml - see eval_ai_model.py for why that is not a one-line edit.
+#
+# Read-only: never writes the database, never sends Telegram. Costs a few
+# cents of Anthropic credit per run.
+on:
+  workflow_dispatch:
+    inputs:
+      n:
+        description: "Listings to sample (half AI-accepted, half AI-rejected)"
+        required: false
+        default: "60"
+      days:
+        description: "Sample from the last N days"
+        required: false
+        default: "14"
+      variants:
+        description: "Comma list: haiku45, haiku55, haiku55_low"
+        required: false
+        default: "haiku45,haiku55,haiku55_low"
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: "MP Agent"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Restore database from data branch
+        working-directory: ${{ github.workspace }}
+        run: |
+          git fetch origin data
+          git checkout origin/data -- "MP Agent/seen_listings.db"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: "MP Agent/requirements.txt"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run the eval
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          python eval_ai_model.py \
+            --n "${{ inputs.n }}" \
+            --days "${{ inputs.days }}" \
+            --variants "${{ inputs.variants }}"
+
+      - name: Upload raw verdicts
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-results
+          path: "MP Agent/eval_results.json"

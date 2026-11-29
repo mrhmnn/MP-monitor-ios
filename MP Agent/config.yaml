@@ -571,6 +571,20 @@ ai_model: "claude-haiku-4-5-20251001"
 # forbidden - so this rejects listings with NO defect, not expensive ones.
 ai_gates_alerts: true
 
+# Bounds on how much a failing/overloaded classifier can cost per run
+# (2026-11-28 audit). A failed call leaves its listing unseen so it retries -
+# but each retry costs a detail-page fetch first, and the pool was unbounded
+# (306 listings/run during the Oct-Nov pause). Deferred listings stay unseen,
+# so nothing is lost - they are just judged on a later run.
+#   ai_max_calls_per_run         normal runs make 0-20; a backlog drains in a few runs
+#   ai_circuit_breaker_failures  stop calling the API after N failures in a row
+ai_max_calls_per_run: 60
+ai_circuit_breaker_failures: 3
+
+# price_obs (append-only ask/bid history) is read by nothing in the scan and
+# was most of the 35 MB force-pushed every run. Keep this many days.
+price_obs_retention_days: 60
+
 # Send target-model listings that matched NO damage keyword at all to the
 # AI as well (instead of silently rejecting them). Catches damage phrasings
 # the keyword lists don't cover ("iPhone 14 kapot", "glas stuk zie fotos").
