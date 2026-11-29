@@ -306,6 +306,40 @@ def set_health_value(key: str, value: int, db_path=None) -> None:
         conn.commit()
 
 
+def prune_price_obs(retain_days: int, db_path=None) -> int:
+    """Delete price_obs rows older than `retain_days`; return how many.
+
+    price_obs is append-only and NOTHING in the scan reads it (market.py
+    writes it; pricebench reads market_listings). By 2026-11-28 it held ~90k
+    rows from 2026-07-11 - the biggest slice of a database that is
+    force-pushed to the data branch on every run (~288 a day). Keeping 60
+    days is twice the 30-day benchmark window and still plenty for the
+    ask-change / price-cut analysis it was collected for.
+
+    Space is only handed back to the file by VACUUM, which rewrites the whole
+    database - so it runs only when the free pages are worth reclaiming, not
+    on every daily prune.
+    """
+    db_path = db_path or DB_PATH
+    with sqlite3.connect(db_path) as conn:
+        cur = conn.execute(
+            "DELETE FROM price_obs WHERE ts_utc < datetime('now', ?)",
+            (f"-{int(retain_days)} days",),
+        )
+        deleted = cur.rowcount
+        conn.commit()
+    if deleted > 0:
+        conn = sqlite3.connect(db_path)
+        try:
+            page_size = conn.execute("PRAGMA page_size").fetchone()[0]
+            free = conn.execute("PRAGMA freelist_count").fetchone()[0]
+            if free * page_size > 2 * 1024 * 1024:
+                conn.execute("VACUUM")
+        finally:
+            conn.close()
+    return deleted
+
+
 def touch_last_seen(listing_id: str, db_path: Path = DB_PATH) -> None:
     """Update last_seen_utc to now for a listing we've encountered again."""
     with sqlite3.connect(db_path) as conn:

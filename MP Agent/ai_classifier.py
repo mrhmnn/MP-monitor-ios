@@ -224,6 +224,57 @@ Reply with ONLY a JSON object, no other text:
 """
 
 
+# --- Model-specific request shape ---------------------------------------
+#
+# Haiku 5.5 THINKS BY DEFAULT (adaptive), and thinking tokens count against
+# max_tokens. This module used to send max_tokens=150 and read
+# response.content[0].text: on 5.5 that is a truncated-JSON machine that buries
+# real targets as "unparseable AI response", permanently. So the request shape
+# is now decided per model, and the answer is read by block TYPE.
+#
+# Thinking is switched off for the Haiku 5 line: this is a one-sentence
+# classification, and 5.5 rejects `budget_tokens` entirely. Sent through
+# extra_body so the pinned SDK (which predates `thinking`) needs no upgrade.
+_MAX_TOKENS = 400
+_MAX_TOKENS_WITH_THINKING = 2048
+
+
+def default_request_extras(model: str) -> dict:
+    """Extra request-body fields a model needs. Empty for Haiku 4.x."""
+    if model.startswith("claude-haiku-5"):
+        return {"thinking": {"type": "disabled"}}
+    return {}
+
+
+def _response_text(response) -> str:
+    """The answer text, found by block type.
+
+    A response may begin with `thinking` blocks, so content[0] is not
+    reliably the answer. Empty string when there is no text block at all.
+    """
+    parts = [
+        getattr(block, "text", "") or ""
+        for block in (getattr(response, "content", None) or [])
+        if getattr(block, "type", None) == "text"
+    ]
+    return "".join(parts).strip()
+
+
+def _log_usage(model: str, response) -> None:
+    """INFO, not DEBUG: token use per call is the only way to see a model
+    migration's real cost, or a thinking budget quietly eating max_tokens."""
+    usage = getattr(response, "usage", None)
+    if usage is None:
+        return
+    logger.info(
+        "AI usage [%s]: in=%s out=%s stop=%s",
+        model,
+        getattr(usage, "input_tokens", "?"),
+        getattr(usage, "output_tokens", "?"),
+        getattr(response, "stop_reason", "?"),
+    )
+
+
 def _parse_first_json_object(raw: str) -> dict:
     """Parse the FIRST JSON object in `raw`, ignoring any prose the model
     appended after it.
@@ -345,6 +396,8 @@ def classify_ambiguous_listing(
     high_value: bool = False,
     image_urls: list[str] | None = None,
     max_images: int = 3,
+    request_extras: dict | None = None,
+    max_tokens: int | None = None,
 ) -> AiVerdict:
     """
     Ask Haiku what the damage on this listing actually is.
@@ -383,13 +436,34 @@ def classify_ambiguous_listing(
         system = SYSTEM_PROMPT + HIGH_VALUE_SUFFIX if high_value else SYSTEM_PROMPT
         content: list[dict] = _image_blocks(image_urls, max_images)
         content.append({"type": "text", "text": listing_text[:1500]})
-        response = client.messages.create(
-            model=model,
-            max_tokens=150,
-            system=system,
-            messages=[{"role": "user", "content": content}],
+        extras = default_request_extras(model) if request_extras is None else request_extras
+        budget = max_tokens or (
+            _MAX_TOKENS_WITH_THINKING
+            if (extras.get("thinking") or {}).get("type") == "adaptive"
+            else _MAX_TOKENS
         )
-        raw = response.content[0].text.strip()
+        raw = ""
+        for attempt in (1, 2):
+            response = client.messages.create(
+                model=model,
+                max_tokens=budget,
+                system=system,
+                messages=[{"role": "user", "content": content}],
+                **({"extra_body": extras} if extras else {}),
+            )
+            raw = _response_text(response)
+            _log_usage(model, response)
+            if raw or getattr(response, "stop_reason", None) != "max_tokens":
+                break
+            # Out of tokens before a single word of answer: thinking (or a
+            # tokenizer that counts more than we budgeted for) ate the cap.
+            # Retry ONCE with room; a verdict this listing cannot produce
+            # even then is buried as unparseable below, greppable by reason.
+            logger.warning(
+                "AI hit max_tokens=%d with no answer (%s) - retrying with %d",
+                budget, model, budget * 4,
+            )
+            budget *= 4
         # Strip accidental markdown fences, just in case
         raw = raw.replace("```json", "").replace("```", "").strip()
 

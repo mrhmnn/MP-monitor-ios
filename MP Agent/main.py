@@ -279,15 +279,41 @@ def check_ai_health(ai_calls: int, ai_failures: int, config: dict) -> None:
     )
 
 
+def prune_old_data(config: dict) -> None:
+    """Once a day, drop price_obs rows past their retention window.
+
+    Gated by a scan_health timestamp so the ~288 runs a day do not each issue
+    a DELETE. Best-effort: housekeeping must never break a scan.
+    """
+    retain = config.get("price_obs_retention_days", 60)
+    if not retain:
+        return
+    now = int(time.time())
+    last = storage.get_health_value("price_obs_pruned_epoch") or 0
+    if now - last < 24 * 3600:
+        return
+    try:
+        deleted = storage.prune_price_obs(retain)
+        storage.set_health_value("price_obs_pruned_epoch", now)
+        logger.info("Pruned %d price_obs rows older than %d days", deleted, retain)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("price_obs prune failed (harmless): %s", exc)
+
+
 def run_scan_cycle(config: dict) -> None:
     storage.init_db()
     check_run_cadence(config)
+    prune_old_data(config)
 
     total_fetched = 0
     total_new = 0
     failed_queries = 0
     ai_calls = 0
     ai_failures = 0
+    ai_deferred = 0          # left unseen because of the per-run AI cap / breaker
+    ai_max_calls = config.get("ai_max_calls_per_run", 60)
+    ai_breaker = config.get("ai_circuit_breaker_failures", 3)
+    ai_consecutive_failures = 0
     skipped_too_far = 0
     sent_matches = 0
     failed_sends = 0
@@ -329,6 +355,25 @@ def run_scan_cycle(config: dict) -> None:
 
                 # Ambiguous case ("mankement" without clear negation) - ask the AI
                 if result.needs_ai_review:
+                    # BOUNDED RETRY (2026-11-28 audit). A listing whose AI
+                    # call fails is left unseen and comes back next run - but
+                    # every attempt costs a detail-page fetch BEFORE the API
+                    # call, and nothing capped the pool: during the Oct-Nov
+                    # pause it reached 306 listings a run, which at full
+                    # cadence is ~88,000 extra page fetches a day against an
+                    # IP Marktplaats already 403s. Two guards, both leave the
+                    # listing UNSEEN (so nothing is lost, only postponed):
+                    #  - circuit breaker: N failures in a row this run means
+                    #    the API is down; stop paying fetches for calls that
+                    #    cannot succeed.
+                    #  - per-run cap: a post-outage backlog drains over a few
+                    #    runs instead of one giant one.
+                    if (
+                        (ai_breaker and ai_consecutive_failures >= ai_breaker)
+                        or (ai_max_calls and ai_calls >= ai_max_calls)
+                    ):
+                        ai_deferred += 1
+                        continue
                     # The search-results description is truncated at ~200
                     # chars - the listing page's server-rendered description
                     # is a bit longer/cleaner (though Marktplaats truncates
@@ -406,11 +451,13 @@ def run_scan_cycle(config: dict) -> None:
                         # permanently buried as rejects this way, one of them
                         # a textbook target (cracks front + back).
                         ai_failures += 1
+                        ai_consecutive_failures += 1
                         logger.warning(
                             "AI call failed for '%s' - leaving unseen to retry "
                             "next run", listing.title,
                         )
                         continue
+                    ai_consecutive_failures = 0
                     logger.info(
                         "AI context for '%s': %s%s - %s",
                         listing.title,
@@ -646,6 +693,13 @@ def run_scan_cycle(config: dict) -> None:
     # best-effort - a pricing hiccup must never break the scan.
     market.poll_bids(config)
     market.check_closures(config)
+
+    if ai_deferred:
+        logger.info(
+            "AI deferred %d listing(s) to a later run (cap %s calls/run, "
+            "breaker after %s failures in a row)",
+            ai_deferred, ai_max_calls, ai_breaker,
+        )
 
     logger.info(
         "Scan complete. Fetched: %d | New: %d | Matched: %d | Bargains: %d | "
