@@ -66,8 +66,11 @@ whose damage is a CHEAP, QUICK repair. That means ANY of these categories:
 
 They do NOT care about expensive, deep damage: motherboard/logic board
 issues, water damage, Face ID broken, iCloud lock, counterfeit/replica
-phones. If the listing suggests one of THOSE as the main problem, it's
-not relevant.
+phones. If the listing NAMES one of THOSE as the problem, it's not
+relevant. Never INFER one from indirect signs - an "unknown part" message,
+blurry photos, a phone that was repaired before. Only the seller's own
+words count; a deep fault that nobody stated is not a reason to reject a
+defect that IS stated.
 
 A phone that won't turn on ("gaat niet (meer) aan", "doet het niet") IS
 relevant: that's usually a dead battery or screen, both cheap repairs -
@@ -106,6 +109,12 @@ DECISION RULE - apply it mechanically:
 - Damage that was ALREADY REPAIRED ("scherm vervangen", "gerepareerd",
   "onder garantie hersteld") is not a defect - the phone works and needs
   no repair. Relevant only if a CURRENT, unrepaired defect remains.
+  A part replaced earlier that is NOW damaged again (a replaced screen that
+  has cracked, a repaired back that broke) HAS a current defect -> relevant:
+  true; the earlier repair does not cancel it. iOS shows "onbekend
+  onderdeel" / "unknown part" after a non-Apple screen or battery swap: that
+  notice only says a non-original part is fitted. It is NOT a board fault -
+  never read it as one, and never reject a stated crack because of it.
 - DAMAGE ASSERTED BUT NOT SPECIFIED -> relevant: true. If the listing
   states the phone is damaged/broken (schade, beschadigd, gebroken,
   kapot, defect) but never says WHICH part, do NOT reject for lack of
@@ -166,6 +175,11 @@ Examples:
 - "iPhone 15, krasjes op het scherm en de achterkant is gebarsten." ->
   relevant: true (the cracked back is a cheap swap; the scratches neither
   qualify nor disqualify it).
+- "iPhone 17, scherm eerder vervangen maar nu weer gebarsten, melding
+  'onbekend onderdeel', camerafoto's wazig, rest werkt." -> relevant: true
+  (a CURRENT crack; the unknown-part notice and blurry photos name no
+  board fault, and a deep fault that was only guessed at never outweighs a
+  defect the seller states).
 - "iPhone 14 werkt niet meer na in het water te zijn gevallen" ->
   relevant: false (water damage).
 - "iPhone 14 Pro Max, klein barstje in de screenprotector, toestel

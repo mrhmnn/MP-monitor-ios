@@ -52,6 +52,9 @@ VARIANTS = {
         {"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}},
     ),
 }
+
+from eval_gold import GOLD  # noqa: E402
+
 # $ per million tokens (in, out)
 PRICE = {"claude-haiku-4-5-20251001": (1.00, 5.00), "claude-haiku-5-5": (0.10, 0.50)}
 
@@ -83,13 +86,26 @@ def gather(rows, config) -> list[dict]:
     ua = config["user_agent"]
     high = set(config.get("high_value_models", []))
     out = []
+    skipped = 0
     for lid, title, url, matched, reason in rows:
-        try:
-            if scraper.fetch_listing_status(url, ua).gone:
-                continue
-            det = scraper.fetch_listing_details(url, ua)
-        except Exception as exc:  # noqa: BLE001
-            log.warning("skip %s: %s", lid, exc)
+        det = None
+        for attempt in (1, 2):
+            try:
+                if scraper.fetch_listing_status(url, ua).gone:
+                    break
+                det = scraper.fetch_listing_details(url, ua)
+                break
+            except Exception as exc:  # noqa: BLE001
+                # Marktplaats 403s the shared runner IP in bursts: wait it
+                # out once instead of silently shrinking the sample (a
+                # 120-listing request once came back as 27).
+                log.warning("fetch %s attempt %d: %s", lid, attempt, exc)
+                if attempt == 1:
+                    time.sleep(10)
+                else:
+                    skipped += 1
+        if det is None:
+            time.sleep(2.0)
             continue
         text = f"{title}\n{det.description}" if det.description else title
         out.append({
@@ -101,7 +117,8 @@ def gather(rows, config) -> list[dict]:
                 if main._POINTS_AT_PHOTOS_RE.search(text) else None
             ),
         })
-        time.sleep(1.0)
+        time.sleep(2.0)
+    print(f"{skipped} listing(s) skipped after fetch errors")
     return out
 
 
@@ -142,6 +159,18 @@ def run_variant(name, cases, config):
         verdicts[c["id"]] = v
     ai_classifier._client = real
     return verdicts, meter
+
+
+def run_gold(name, config):
+    """Judge every GOLD case with one variant; return [(id, expected, verdict)]."""
+    model, extras = VARIANTS[name]
+    out = []
+    for cid, expected, text in GOLD:
+        v = ai_classifier.classify_ambiguous_listing(
+            text, model, request_extras=extras
+        )
+        out.append((cid, expected, v))
+    return out
 
 
 def main_cli() -> None:
@@ -189,6 +218,18 @@ def main_cli() -> None:
             f"{meter.in_tok / n:.0f} | {meter.out_tok / n:.0f} | "
             f"{meter.seconds / n:.1f} | ${cost:.2f} |"
         )
+
+    out("\n### Gold cases (hand-labelled; wrong = verdict differs from the label)\n")
+    for name in names:
+        try:
+            gold = run_gold(name, config)
+        except Exception as exc:  # noqa: BLE001
+            out(f"- {name}: CRASHED {type(exc).__name__}: {exc}")
+            continue
+        wrong = [g for g in gold if g[2].relevant != g[1]]
+        out(f"- **{name}: {len(gold) - len(wrong)}/{len(gold)} correct**")
+        for cid, expected, v in wrong:
+            out(f"  - WRONG `{cid}` expected {expected}, got {v.relevant}: {v.reason}")
 
     base = names[0]
     for name in names[1:]:

@@ -96,3 +96,90 @@ class TestSpeculativeMarkersMatchCurrentWording:
 
     def test_a_named_fault_is_not_re_tested(self):
         assert not recheck_rejects._is_speculative(REJECT + "iCloud locked device")
+
+
+class TestTheWholeRunDoesNotCrash:
+    """2026-11-29: `import main` at the top was shadowed by this module's own
+    `def main()` further down, so the first re-classified listing died with
+    "'function' object has no attribute '_POINTS_AT_PHOTOS_RE'". The tool had
+    two independent bugs - the reason prefix and this - and the first fix
+    (11-28) only exercised candidates(), so the crash survived until a real
+    dry run on Actions hit it. These drive recheck() itself."""
+
+    @pytest.fixture
+    def run(self, tmp_path, monkeypatch):
+        import ai_classifier
+        import scraper
+        import telegram_notifier
+
+        db = _db(tmp_path, [(0, REJECT + "sealed new phone, no defect stated")])
+        sent = []
+        monkeypatch.setattr(
+            scraper, "fetch_listing_status", lambda *a, **k: scraper.ListingStatus(gone=False)
+            if hasattr(scraper, "ListingStatus") else type("S", (), {"gone": False})()
+        )
+        monkeypatch.setattr(
+            scraper, "fetch_listing_details",
+            lambda *a, **k: scraper.ListingDetails(description="Zie foto's, scherm kapot"),
+        )
+        monkeypatch.setattr(
+            telegram_notifier, "send_message", lambda m, **k: sent.append(m) or True
+        )
+
+        def go(relevant, send=False):
+            monkeypatch.setattr(
+                ai_classifier, "classify_ambiguous_listing",
+                lambda *a, **k: ai_classifier.AiVerdict(relevant, "Cracked screen"),
+            )
+            return recheck_rejects.recheck(db, 14, 5, send), sent
+
+        return go
+
+    def test_a_still_rejected_listing_completes(self, run):
+        flipped, sent = run(False)
+        assert flipped == 0 and sent == []
+
+    def test_a_flipped_listing_is_counted_and_alerted(self, run):
+        flipped, sent = run(True, send=True)
+        assert flipped == 1
+        assert len(sent) == 1 and "RE-CHECK" in sent[0]
+
+
+class TestABlockedFetchDoesNotKillTheRun:
+    """2026-11-29: the first full dry run on Actions died on a 403 a dozen
+    listings in - fetch_listing_status raises by design (so a blip is never
+    read as "sold"), and recheck did not catch it."""
+
+    @pytest.fixture
+    def blocked(self, tmp_path, monkeypatch):
+        import httpx
+        import ai_classifier
+        import scraper
+
+        monkeypatch.setattr(recheck_rejects.time, "sleep", lambda s: None)
+        rows = [(0, REJECT + "sealed new phone, no defect stated")] * 8
+        db = _db(tmp_path, rows)
+        calls = {"n": 0}
+
+        def status(url, ua):
+            calls["n"] += 1
+            req = httpx.Request("GET", url)
+            raise httpx.HTTPStatusError(
+                "403", request=req, response=httpx.Response(403, request=req)
+            )
+
+        monkeypatch.setattr(scraper, "fetch_listing_status", status)
+        monkeypatch.setattr(
+            ai_classifier, "classify_ambiguous_listing",
+            lambda *a, **k: ai_classifier.AiVerdict(False, "x"),
+        )
+        return db, calls
+
+    def test_it_completes_instead_of_raising(self, blocked):
+        db, _ = blocked
+        assert recheck_rejects.recheck(db, 14, 50, False) == 0
+
+    def test_it_stops_hammering_a_block(self, blocked):
+        db, calls = blocked
+        recheck_rejects.recheck(db, 14, 50, False)
+        assert calls["n"] == recheck_rejects._MAX_CONSECUTIVE_FETCH_ERRORS

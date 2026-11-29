@@ -499,7 +499,11 @@ def resale_reference(model: str, config: dict, db_path: Path = storage.DB_PATH):
     min_n = config.get("market_bench_min_n", 5)
     window = config.get("market_bench_window_days", 30)
     stats = benchmark(model, damaged=False, window_days=window, db_path=db_path)
-    if stats["sold_median"] is not None and stats["n_sold"] >= 3:
+    # Sold proxies are rare (a listing must vanish within 7 days WITH a bid)
+    # but far better evidence than asking prices, so they get a lower floor
+    # than the ask pool's market_bench_min_n. Deliberate, and now a setting.
+    min_sold = config.get("market_bench_min_sold", 3)
+    if stats["sold_median"] is not None and stats["n_sold"] >= min_sold:
         return stats["sold_median"], "verkocht", stats["n_sold"]
     asks = _resale_ask_pool(model, window, db_path)
     if len(asks) >= min_n:
