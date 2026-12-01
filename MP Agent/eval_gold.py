@@ -68,4 +68,42 @@ GOLD = [
         "iPhone 15 Pro, alles werkt, enkele lichte krasjes op het scherm, "
         "met screenprotector nauwelijks zichtbaar.",
     ),
+    # 2026-12-01 probe review: four near-mint phones rejected in two days as
+    # "front camera defect, not one of the cheap repair categories". The part
+    # is EUR12-35 and Milad stocks it (three iPhone 16 Plus, one iPhone 15).
+    (
+        "front-camera-base-model", True,
+        "iPhone 16 Plus 128GB z.g.a.n binnen camera defect\n"
+        "Alles werkt perfect, alleen de selfiecamera doet niets meer. "
+        "Geen schade aan scherm of achterkant.",
+    ),
+    (
+        "selfie-camera-named", True,
+        "iPhone 15 - 128 GB - Zwart - Gebruikt\n"
+        "De voorste camera geeft een zwart beeld, de rest is in nieuwstaat.",
+    ),
+    (
+        "camera-defect-unspecified", True,
+        "iPhone 16 128GB, camera defect, verder niks aan de hand.",
+    ),
+    (
+        "rear-lens-glass-cracked", True,
+        "iPhone 15, glaasje van de achtercamera gebarsten, foto's zijn nog goed.",
+    ),
+    # The opposite direction must hold: a rear camera MODULE on a cheap model
+    # stays out of category (the high-value override releases it on the Pro
+    # tier, and that is the only place it should be released).
+    (
+        "rear-camera-module-base-model", False,
+        "iPhone 16 128GB\n"
+        "De achtercamera module is defect, maakt geen foto's meer. "
+        "Scherm en achterkant zijn gaaf, geen andere schade.",
+    ),
+    # Still a board fault, even though a camera is mentioned.
+    (
+        "bootloop-with-camera-mention", False,
+        "iPhone 15 voor onderdelen (Apple Loop)\n"
+        "Blijft hangen in het Apple-logo en start niet op. "
+        "Camera lijkt het ook niet te doen.",
+    ),
 ]

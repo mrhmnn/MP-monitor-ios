@@ -301,6 +301,26 @@ hard_excludes:
   - "replica"
   - "nep iphone"
   - "neptelefoon"
+  # Clone wording, added by the 2026-12-01 probe review. The bargain sweep
+  # now honours hard_excludes, and on the 18-gen the clone zone IS the cheap
+  # zone: all 27 working 18 Pro Max listings under EUR878 in a 30-day window
+  # were clones or Android copies. Measured over the whole corpus, these
+  # terms appear on 16 titles and not one of them ever alerted - zero recall
+  # cost.
+  - "clone"
+  - "kopie"
+  - "imitatie"
+  - "lookalike"
+  - "1:1"
+  # NOT a bare "android": "RUILEN ANDROID" and "ruil android smartphone" are
+  # GENUINE iPhone listings whose seller wants an Android in trade - one of
+  # them is a near-mint 16, exactly a bargain candidate. Only the compound
+  # forms that describe the phone's own software are clone markers.
+  - "android software"
+  - "android systeem"
+  - "android-versie"
+  - "android versie"
+  - "android geheugen"
   # Deep/expensive internal damage - found in production: "voor onderdelen"
   # matched a listing explicitly describing motherboard damage, which is
   # exactly the deep-damage category outside the cheap-fix profit model.
@@ -550,6 +570,34 @@ bargain_alerts_enabled: true
 # well-priced listings and becomes noise, which is the exact problem the
 # 14-series removal is meant to fix.
 bargain_min_headroom: 0.35
+# --- The bargain BAND (rewritten 2026-12-01 probe review) -------------------
+# The flat 0.35 above is a floor, not the whole rule. Headroom is a percentage
+# of resale, so one number buys very different margins per model - and on the
+# 18 Pro Max the flat gate was not silent, it was WRONG: reference EUR1350
+# (sold proxy, n=20) makes 0.35 mean "alert under EUR878", and all 27 working
+# listings under EUR878 in 30 days were clones, Android copies or EUR500
+# "nieuw geseald" scams. The real sealed phones sit at EUR1150-1282 and every
+# one of them fell outside the gate.
+#
+# MIN side: whichever of these is LOOSER wins, so this can only add alerts.
+#   (a) bargain_min_headroom above, and
+#   (b) milads own buy rule - max buy = resale - transport - margin floor.
+# Rule (b) implies 0.13 headroom on an 18 Pro Max and 0.52 on a base 15, which
+# is exactly why no single percentage fits. It is never applied to TIGHTEN a
+# model: on the cheap end 0.35 stays, because cutting alert volume is not a
+# trade milad wants. Measured volume at the min side: ~6 listings/day across
+# all models, 0.1-1.3/day each.
+bargain_transport_eur: 20
+bargain_margin_floor_eur: 150
+# MAX side: per model, and only where clones were actually measured in the
+# corpus. A WORKING phone offered this far under its own median is not a
+# bargain, it is a fake. 0.35 on the 18-gen is the measured clone ceiling
+# (highest clone seen: EUR850 against a EUR1350 reference). This is the one
+# place the sweep now alerts LESS - and every alert it drops is provably a
+# clone, by title.
+bargain_max_headroom_overrides:
+  "iphone 18 pro max": 0.35
+  "iphone 18 pro": 0.35
 # Absolute price floor - the main defence against accessory listings
 # ("hoesje voor iPhone 15", EUR 25) reading as a 94%-under-market phone.
 # A title-term veto backs it up (market._ACCESSORY_TITLE_TERMS).

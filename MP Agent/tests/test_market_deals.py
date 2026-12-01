@@ -194,6 +194,99 @@ class TestBargainSweep:
         listings = [FakeListing("iPhone 15 128GB", listing_id="b1", price_cents=34000)]
         assert market.find_bargains(listings, CONFIG, db) == []
 
+    # --- The bargain band (2026-12-01 probe review) -----------------------
+    # The flat 0.35 was not silent on the expensive models, it was wrong:
+    # on an 18 Pro Max it meant "alert under EUR878", and every working
+    # listing under EUR878 in the corpus was a clone or an Android copy,
+    # while the real sealed phones at EUR1150-1282 all fell outside.
+
+    def test_eighteen_pro_max_in_the_real_buy_zone_is_found(self, db):
+        # Asks are discounted by ASK_TO_SALE_FACTOR, so EUR1500 of asking
+        # price is the ~EUR1350 sold-proxy reference measured on 12-01.
+        seed_working(db, "iphone 18 pro max", 1500, 10)
+        listings = [FakeListing(
+            "iPhone 18 Pro Max 256GB", listing_id="b18", price_cents=115000
+        )]
+        seed_candidate(db, listings[0])
+        found = market.find_bargains(listings, CONFIG, db)
+        # EUR1150 leaves resale - transport - EUR150 of margin; the old flat
+        # gate demanded under ~EUR878, where only clones live.
+        assert len(found) == 1
+        assert 0.13 <= found[0][1]["headroom_pct"] < 0.35
+
+    def test_the_clone_zone_is_dropped(self, db):
+        # A EUR500 "nieuw geseald" 18 Pro Max scores 63% under market and
+        # used to sail through the 0.35 gate as a TOPDEAL.
+        seed_working(db, "iphone 18 pro max", 1500, 10)
+        listings = [FakeListing(
+            "iPhone 18 Pro Max 256GB nieuw geseald",
+            listing_id="b18c", price_cents=50000,
+        )]
+        seed_candidate(db, listings[0])
+        assert market.find_bargains(listings, CONFIG, db) == []
+
+    def test_cheap_models_keep_the_steep_global_gate(self, db):
+        # The margin rule implies 0.52 headroom on a base 15 - stricter than
+        # 0.35 - and must never be allowed to tighten a model.
+        seed_working(db, "iphone 15", 400, 10)
+        fair = [FakeListing("iPhone 15 128GB", listing_id="b15", price_cents=32000)]
+        seed_candidate(db, fair[0])
+        assert market.find_bargains(fair, CONFIG, db) == []
+        deal = [FakeListing("iPhone 15 128GB", listing_id="b15b", price_cents=18000)]
+        seed_candidate(db, deal[0])
+        assert len(market.find_bargains(deal, CONFIG, db)) == 1
+
+    def test_an_eighteen_pro_max_at_asking_price_is_still_ignored(self, db):
+        seed_working(db, "iphone 18 pro max", 1500, 10)
+        listings = [FakeListing(
+            "iPhone 18 Pro Max 256GB", listing_id="b18b", price_cents=145000
+        )]
+        seed_candidate(db, listings[0])
+        assert market.find_bargains(listings, CONFIG, db) == []
+
+    def test_band_never_tightens_and_never_raises(self):
+        low, high = market.bargain_band_for("iphone 18 pro max", 1350, CONFIG)
+        assert round(low, 2) == 0.13 and high == 0.35
+        low, high = market.bargain_band_for("iphone 15", 325, CONFIG)
+        assert low == 0.35 and high == 1.0          # 0.52 would be tighter
+        low, high = market.bargain_band_for(None, 0, CONFIG)
+        assert low == 0.35 and high == 1.0
+        broken = dict(CONFIG, bargain_margin_floor_eur="oops")
+        assert market.bargain_band_for("iphone 18 pro max", 1350, broken)[0] == 0.35
+        broken2 = dict(CONFIG, bargain_max_headroom_overrides={"iphone 15": "x"})
+        assert market.bargain_band_for("iphone 15", 325, broken2)[1] == 1.0
+
+    # --- The sweep honours hard excludes (2026-12-01 probe review) --------
+    # The resale sweep never ran through the damage pipeline, so no hard
+    # exclude applied to it at all: a replica or a named iCloud lock could
+    # alert purely for being cheap.
+
+    @pytest.mark.parametrize("excluded_title", [
+        "Iphone 18 Pro Max 256 gb superclone",
+        "iPhone 18 Pro Max - Nieuw in doos (Android Software)",
+        "Apple iPhone 18 Pro Max - Zwart - Zo goed als nieuw 1:1",
+        "Iphone 18 Pro Max lookalike",
+        "iPhone 18 Pro Max 256GB met icloud",
+        "iPhone 18 Pro Max - waterschade",
+    ])
+    def test_hard_excluded_phones_never_alert_as_a_bargain(self, db, excluded_title):
+        seed_working(db, "iphone 18 pro max", 1500, 10)
+        listings = [FakeListing(excluded_title, listing_id="bx", price_cents=115000)]
+        seed_candidate(db, listings[0])
+        assert market.find_bargains(listings, CONFIG, db) == []
+
+    def test_a_trade_for_android_is_not_a_clone(self, db):
+        # "RUILEN ANDROID" means the seller WANTS an Android - the phone on
+        # offer is a real iPhone, and one of them is a near-mint 16 that is
+        # exactly a bargain candidate. A bare "android" exclude would cost it.
+        seed_working(db, "iphone 16", 400, 10)
+        listings = [FakeListing(
+            "Iphone 16 nieuwstaat paar maand oud ruil android smartphone",
+            listing_id="btrade", price_cents=18000,
+        )]
+        seed_candidate(db, listings[0])
+        assert len(market.find_bargains(listings, CONFIG, db)) == 1
+
     @pytest.mark.parametrize("title", [
         "Hoesje voor iPhone 15 Pro",
         "Screenprotector iPhone 15",
