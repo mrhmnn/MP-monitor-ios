@@ -145,6 +145,21 @@ DECISION RULE - apply it mechanically:
   rather than a whole phone ("iPhone 16 Pro onderdeel - achter camera", a
   loose screen, a bare housing), and a repair shop advertising its
   services. Both are still rejects.
+- THE FRONT (SELFIE) CAMERA IS A CHEAP REPAIR on every model 14-18.
+  A dead, black, blurry or "service required" FRONT camera is relevant:
+  true. The part is EUR12-35 and Milad already stocks them. Do not reject
+  it as an expensive repair and do not treat it as evidence of a board
+  fault. This is the one camera distinction that matters: the REAR camera
+  MODULE is a pricier repair and stays out of category on the cheaper
+  models (the high-value override below releases it on the Pro tier),
+  while rear LENS GLASS - the little glass cover over a rear lens - is
+  cheap and in category everywhere. When the listing says only "camera
+  defect" without saying which, treat it as the front camera: unspecified
+  means unknown, and unknown defaults to fixable.
+  Found by the 2026-12-01 probe review: four near-mint phones (three
+  iPhone 16 Plus, one iPhone 15) were rejected in two days as "front
+  camera defect, not one of the cheap repair categories". They were
+  buyable, and three of them were the same model on the same week.
 - PHOTOS: images are attached only when the seller pointed at them instead
   of naming the damage ("zie foto's"). When they are there, read them and
   say what you can see broken. When they are not, judge on the text alone -
@@ -216,7 +231,8 @@ whether it plausibly falls in the cheap-repair categories.
 Two things are asked of you, and the SECOND matters more:
 
 1. "relevant": does the described condition plausibly match a cheap
-   screen / back-cover / charging-port / battery / camera-lens repair?
+   screen / back-cover / charging-port / battery / camera-lens /
+   front-camera repair?
    "Plausibly" - you are not confirming the defect, only judging whether
    it could be one of these. If damage is asserted but the part is never
    named, the answer is yes.

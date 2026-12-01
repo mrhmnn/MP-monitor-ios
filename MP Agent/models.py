@@ -37,9 +37,17 @@ import filters
 # Three guards keep the widening safe, and each one earned its place against
 # the live corpus:
 #   (?!\d)          - "iPhone 150-" is not an iPhone 15.
-#   (?!e(?![a-z]))  - "iphone 16e"/"17e" must NOT read as a base 16/17; the
-#                     e-models aren't tracked. This replaces the old trailing
-#                     (?![a-z0-9]), which also blocked the glued "15Pro128GB".
+#   (e(?![a-z]))?   - "iphone 16e"/"17e" must NOT read as a base 16/17. Until
+#                     the 2026-12-01 probe review this was a negative lookahead
+#                     and the e-models parsed as None, which cost them their
+#                     price line while filters.matches_target_model let them
+#                     alert anyway ("iphone 16e" CONTAINS "iphone 16"): 12
+#                     alerts since July with no benchmark, no deal score and no
+#                     [MARKT] line. They are now their own key ("iphone 16e"),
+#                     so a 16e is priced as a 16e and never as a 16. It is not
+#                     in high_value_models, which is correct. This replaced the
+#                     old trailing (?![a-z0-9]), which also blocked the glued
+#                     "15Pro128GB".
 #   [^a-z]{0,10}    - the gap may skip storage digits and separators
 #                     ("17/256 PRO") but NEVER a letter, so it cannot jump
 #                     over a word into a neighbouring model name. This is
@@ -49,7 +57,7 @@ import filters
 #   (?![a-z])       - after the variant, so "pro" cannot match inside
 #                     "problemen" and "plus" cannot match inside "plusminus".
 _MODEL_RE = re.compile(
-    r"iph(?:one)?\s*(1[4-8])(?!\d)(?!e(?![a-z]))"
+    r"iph(?:one)?\s*(1[4-8])(?!\d)(e(?![a-z]))?"
     r"(?:([^a-z]{0,10})(pro\s*max|promax|max\s*pro|pro|plus)(?![a-z]))?",
     re.IGNORECASE,
 )
@@ -76,7 +84,13 @@ def parse_model(title: str) -> Optional[str]:
     m = _MODEL_RE.search(filters.normalize_text(title))
     if not m:
         return None
-    generation, gap, variant = m.group(1), (m.group(2) or ""), (m.group(3) or "")
+    generation, e_suffix = m.group(1), (m.group(2) or "")
+    gap, variant = (m.group(3) or ""), (m.group(4) or "")
+    # There is no 16e Pro: the e-models ship in exactly one variant, so a
+    # "pro"/"plus" word after one belongs to another phone in the title
+    # ("iPhone 16e en 17 Pro").
+    if e_suffix:
+        return f"iphone {generation}e"
     if _OTHER_GENERATION_IN_GAP.search(gap):
         variant = ""
     variant = (

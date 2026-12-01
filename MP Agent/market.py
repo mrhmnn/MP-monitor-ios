@@ -674,14 +674,88 @@ def find_bargains(listings, config: dict, db_path: Path = storage.DB_PATH) -> li
         return []
 
 
+def bargain_band_for(model: Optional[str], resale: float, config: dict):
+    """(min_headroom, max_headroom) this model must sit inside to alert.
+
+    Rewritten by the 2026-12-01 probe review, which measured what the single
+    global 0.35 actually did across the range. Headroom is a PERCENTAGE of
+    resale, so one number means wildly different euros per model - and the
+    audit's claim that the sweep "never fires on an 18 Pro Max" was wrong in
+    a worse way than silence:
+
+      18 Pro Max, reference EUR1350 (sold proxy, n=20). The 0.35 gate alerts
+      under EUR878. Every one of the 27 working listings under EUR878 in the
+      last 30 days is a clone, an Android copy, or a EUR500 "nieuw geseald"
+      scam ("Iphone 18 promax ( clone)", "Android-versie lees advertentie").
+      The real phones - sealed 256GB, met factuur - sit at EUR1150-1282 and
+      were ALL outside the gate. The sweep was a fake-phone generator on his
+      most expensive model.
+
+    MIN side - the loosest of two rules, so this can only ever add alerts:
+      * the configured floor (bargain_min_headroom, 0.35), and
+      * Milad's own buy rule, max buy = resale - transport - margin floor.
+        That rule implies 0.13 headroom on an 18 Pro Max but 0.52 on a base
+        15, which is why no single number fits. It is applied ONLY where it
+        is looser than the configured floor - never to tighten a model, since
+        cutting alert volume is never the trade he wants.
+
+    MAX side - per-model, and only where clones were actually measured. A
+    working phone offered that far under its own median is not a bargain.
+
+    Measured volume at the min side, across all models: ~6 listings/day in
+    the last 30 days, against 0.1-1.3/day per model. The sweep stays quiet.
+    """
+    floor_pct = config.get("bargain_min_headroom", 0.35)
+    max_overrides = config.get("bargain_max_headroom_overrides") or {}
+    max_pct = 1.0
+    if model:
+        try:
+            max_pct = float(max_overrides.get(model, 1.0))
+        except (TypeError, ValueError):  # a typo must not kill the sweep
+            logger.warning("Bad bargain_max_headroom_overrides for %s", model)
+            max_pct = 1.0
+    try:
+        transport = float(config.get("bargain_transport_eur", 20))
+        margin = float(config.get("bargain_margin_floor_eur", 150))
+    except (TypeError, ValueError):
+        logger.warning("Bad bargain margin settings; using the flat floor")
+        return floor_pct, max_pct
+    if resale and resale > 0:
+        ceiling = resale - transport - margin
+        if ceiling > 0:
+            margin_pct = (resale - ceiling) / resale
+            # min() because a SMALLER headroom requirement is looser.
+            floor_pct = min(floor_pct, margin_pct)
+    return floor_pct, max_pct
+
+
 def _find_bargains(listings, config: dict, db_path: Path) -> list:
-    min_headroom = config.get("bargain_min_headroom", 0.35)
     min_price = config.get("bargain_min_price_eur", 120)
     cap = config.get("bargain_max_alerts_per_run", 3)
 
     found = []
     for listing in listings:
         if not listing.listing_id or _looks_like_accessory(listing.title):
+            continue
+        # The resale sweep never passed through the damage pipeline, so until
+        # the 2026-12-01 probe review NO hard exclude applied to it: a
+        # replica, a water-damaged phone or a named iCloud lock could alert
+        # as a koopje purely for being cheap, and on the 18-gen that is most
+        # of what "cheap" means (clones run EUR150-850 against a EUR1350
+        # reference). Title AND description, same as the damage gate.
+        excluded = filters.has_hard_exclude(
+            filters.strip_negation_phrases(
+                filters.normalize_text(
+                    f"{listing.title} {getattr(listing, 'description', '') or ''}"
+                ),
+                config.get("negation_phrases") or [],
+            ),
+            config.get("hard_excludes") or [],
+        )
+        if excluded:
+            logger.debug(
+                "Bargain skip %s: hard exclude %r", listing.listing_id, excluded
+            )
             continue
         # Bidding listings are excluded outright: an opening bid of EUR 1
         # on a EUR 400 phone would score as a 100% bargain every time.
@@ -697,7 +771,10 @@ def _find_bargains(listings, config: dict, db_path: Path) -> list:
         if _skip_as_already_alerted(listing.listing_id, db_path):
             continue
         score = deal_score(model, listing.price_cents, config, db_path)
-        if score is None or score["headroom_pct"] < min_headroom:
+        if score is None:
+            continue
+        low, high = bargain_band_for(model, score["resale"], config)
+        if not low <= score["headroom_pct"] <= high:
             continue
         found.append((listing, score))
 
