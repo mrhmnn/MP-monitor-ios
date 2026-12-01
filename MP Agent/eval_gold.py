@@ -99,11 +99,25 @@ GOLD = [
         "De achtercamera module is defect, maakt geen foto's meer. "
         "Scherm en achterkant zijn gaaf, geen andere schade.",
     ),
-    # Still a board fault, even though a camera is mentioned.
+    # Relabelled the same day it was written. The eval said True and the
+    # LABEL was wrong: a bootloop is a SYMPTOM, not a named deep fault, and
+    # the standing rule is that only a NAMED board / water / iCloud /
+    # counterfeit fault rejects - "Apple Loop" is the seller describing what
+    # he sees. Production had it the other way on 2026-11-29: `iPhone 15
+    # Blauw - Voor onderdelen (Apple Loop)` was rejected as "stuck in a
+    # bootloop at the Apple logo, which points to a board fault" - an
+    # INFERRED fault overriding parts framing, the exact 2026-08-19 class.
     (
-        "bootloop-with-camera-mention", False,
+        "bootloop-no-named-cause", True,
         "iPhone 15 voor onderdelen (Apple Loop)\n"
         "Blijft hangen in het Apple-logo en start niet op. "
-        "Camera lijkt het ook niet te doen.",
+        "Verder geen schade, scherm en achterkant zijn gaaf.",
+    ),
+    # ... and the named version still rejects, which is the real boundary.
+    (
+        "bootloop-with-named-board-fault", False,
+        "iPhone 15 voor onderdelen\n"
+        "Blijft hangen in het Apple-logo. De reparateur heeft het bekeken "
+        "en zegt dat het moederbord defect is.",
     ),
 ]
